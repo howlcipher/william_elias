@@ -4,6 +4,7 @@
 
 ### Factual & Structural Quality Audit & Invariant Sealing
 
+* **Independent Project Repository Index:** Built the project repository index table in `scripts/build_html.py` directly from `resume.json` with single HTML escaping, canonical repository names, badge roles, and tag stacks, renamed the summary to "Independent Project Repository Index", removed the unverifiable evidence column, regenerated `index.html`, and added regression tests in `tests/test_build_html.py`.
 * **Project Anchor Navigation Restoration:** Restored missing canonical `id` attributes on rendered project cards in `scripts/build_html.py:render_projects()`, ensuring that all internal anchor links (`#project-howlplane`, `#project-howlproof`, `#project-howlframe`, etc.) in the Independent Engineering Evidence Index table resolve directly to their destination cards in `index.html`.
 * **Backlog Reconciliation:** Cleaned up orphaned, headerless problem blocks in `BACKLOG.md` (sections 5, 6, 7) that were already marked Done under Completed items on 2026-08-07, confirming zero open defects across sections 1–8.
 * **Maintenance & Verification Tooling Sealing:** Extended `scripts/maintain.py` with automated validation functions (`validate_html_anchors` and `validate_documentation_links`), validating all internal `#` anchor targets in `index.html` and relative markdown file links across documentation and root files during isolated builds, `--check` CI runs, and local runs.
