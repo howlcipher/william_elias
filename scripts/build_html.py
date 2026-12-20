@@ -432,27 +432,25 @@ def render_howl_ecosystem_diagram():
     )
 
 
-def render_evidence_index():
-    rows = [
-        ('howlplane', '#project-howlplane', 'AI Control Plane', 'Python, Go, JSONL', 'Automated lifecycle &amp; task verification suites'),
-        ('howlproof', '#project-howlproof', 'Software Verification', 'Python, Subprocess', 'Adversarial test fixtures &amp; evidence bundles'),
-        ('howlframe', '#project-howlframe', 'Language &amp; Runtime', 'Go, Python, HFIR, VM', 'Compiler tests, bytecode verification, VM execution'),
-        ('password_arena', '#project-password-arena', 'Defensive Security Tool', 'Python, zxcvbn, Cryptography', 'Entropy test fixtures &amp; cracking resistance models'),
-        ('howldream', '#project-howldream', 'Exploratory Architecture', 'Python, AST Analysis', 'Static analysis verification &amp; bounded proposals'),
-        ('howlwriter', '#project-howlwriter', 'Structured Authoring', 'Python, JavaScript', 'Markdown processing &amp; document compilation tests'),
-        ('ai_task_router', '#project-ai-router', 'Routing Engine', 'Python, Prompt Pipeline', 'Classification heuristics &amp; model routing tests'),
-        ('baseball_lineup_optimizer', '#project-baseball-optimizer', 'Sabermetric Tool', 'Python, Pandas, Scipy', 'Linear programming &amp; Monte Carlo simulation'),
-        ('redrawus', '#project-redrawus', 'Redistricting Tool', 'JavaScript, Python, GIS', 'Geospatial compactness &amp; boundary tests'),
-    ]
-    tbody = ''.join(
-        f'<tr>'
-        f'<td><a href="{esc(anchor)}" class="inline-link"><code>{esc(repo)}</code></a></td>'
-        f'<td>{esc(role)}</td>'
-        f'<td>{esc(stack)}</td>'
-        f'<td>{esc(evidence)}</td>'
-        f'</tr>'
-        for repo, anchor, role, stack, evidence in rows
-    )
+def render_evidence_index(projects):
+    rows = []
+    for proj in projects or []:
+        link = get_valid_url(proj.get('link'))
+        if not link:
+            continue
+        proj_id = proj.get('id') or ''
+        repo = link.rstrip('/').rsplit('/', 1)[-1]
+        anchor = f'#{proj_id}'
+        role = PROJECT_BADGES.get(proj_id, (None, ''))[1]
+        stack = ', '.join(proj.get('tags') or [])
+        rows.append(
+            f'<tr>'
+            f'<td><a href="{esc(anchor)}" class="inline-link"><code>{esc(repo)}</code></a></td>'
+            f'<td>{esc(role)}</td>'
+            f'<td>{esc(stack)}</td>'
+            f'</tr>'
+        )
+    tbody = ''.join(rows)
     return (
         '<div class="evidence-table-container">'
         '<table class="evidence-table">'
@@ -460,7 +458,6 @@ def render_evidence_index():
         '<th scope="col">Repository</th>'
         '<th scope="col">Ecosystem Role</th>'
         '<th scope="col">Tech Stack</th>'
-        '<th scope="col">Test &amp; Verification Evidence</th>'
         '</tr></thead>'
         f'<tbody>{tbody}</tbody>'
         '</table>'
@@ -468,7 +465,7 @@ def render_evidence_index():
     )
 
 
-def render_projects_supplement():
+def render_projects_supplement(projects):
     return (
         '<div class="projects-supplement">'
         '<details class="supplement-details card">'
@@ -476,8 +473,8 @@ def render_projects_supplement():
         f'{render_howl_ecosystem_diagram()}'
         '</details>'
         '<details class="supplement-details card">'
-        '<summary>Independent Engineering Evidence &amp; Test Suite Index</summary>'
-        f'{render_evidence_index()}'
+        '<summary>Independent Project Repository Index</summary>'
+        f'{render_evidence_index(projects)}'
         '</details>'
         '</div>'
     )
@@ -1023,7 +1020,7 @@ def build_html():
     html_content = inject(html_content, 'PROJECTS_INTRO', esc(site.get('projectsIntro', '')))
     html_content = inject(html_content, 'PROJECTS', render_projects(
         data.get('projects'), site.get('projectsProvenanceLabel', '')))
-    html_content = inject(html_content, 'PROJECTS_SUPPLEMENT', render_projects_supplement())
+    html_content = inject(html_content, 'PROJECTS_SUPPLEMENT', render_projects_supplement(data.get('projects')))
     html_content = inject(html_content, 'PORTFOLIO_NOTE', render_portfolio_note(personal, site.get('portfolioNote')))
 
     html_content = inject(html_content, 'EDUCATION', render_education(data.get('education')))

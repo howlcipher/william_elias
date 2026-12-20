@@ -1,7 +1,21 @@
 import html
+from html.parser import HTMLParser
+import json
+import re
 
 import pytest
-from scripts.build_html import education_meta, esc, get_valid_url, inject, render_education, render_hero
+from scripts.build_html import (
+    PROJECT_BADGES,
+    SITE_DIR,
+    education_meta,
+    esc,
+    get_valid_url,
+    inject,
+    render_education,
+    render_evidence_index,
+    render_hero,
+    render_projects_supplement,
+)
 from scripts.generate_linkedin_banner import banner_markup
 from scripts.generate_resume_pdf import load_config
 
@@ -110,7 +124,6 @@ def test_project_cards_render_canonical_ids():
 
 def test_all_internal_anchors_in_index_html_resolve():
     from pathlib import Path
-    import re
     root = Path(__file__).resolve().parents[1]
     index_html = (root / "index.html").read_text(encoding="utf-8")
     ids = set(re.findall(r'id=["\']([^"\']+)["\']', index_html))
@@ -118,3 +131,164 @@ def test_all_internal_anchors_in_index_html_resolve():
     assert len(hrefs) > 0
     missing = [target for target in set(hrefs) if target not in ids]
     assert not missing, f"Missing target element IDs in index.html for hrefs: {missing}"
+
+
+class _EvidenceTableParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.headers = []
+        self.rows = []
+        self._in_thead = False
+        self._in_tbody = False
+        self._in_th = False
+        self._in_td = False
+        self._in_code = False
+        self._current_row = None
+        self._current_cell = []
+        self._current_code = []
+        self._current_th = []
+
+    def handle_starttag(self, tag, attrs):
+        attr_map = dict(attrs)
+        if tag == "thead":
+            self._in_thead = True
+        elif tag == "tbody":
+            self._in_tbody = True
+        elif tag == "th" and self._in_thead:
+            self._in_th = True
+            self._current_th = []
+        elif tag == "tr" and self._in_tbody:
+            self._current_row = {"cells": [], "href": None, "code": None}
+        elif tag == "td" and self._current_row is not None:
+            self._in_td = True
+            self._current_cell = []
+        elif tag == "a" and self._in_td and self._current_row["href"] is None:
+            self._current_row["href"] = attr_map.get("href")
+        elif tag == "code" and self._in_td:
+            self._in_code = True
+            self._current_code = []
+
+    def handle_endtag(self, tag):
+        if tag == "thead":
+            self._in_thead = False
+        elif tag == "tbody":
+            self._in_tbody = False
+        elif tag == "th" and self._in_th:
+            self._in_th = False
+            self.headers.append("".join(self._current_th))
+        elif tag == "code" and self._in_code:
+            self._in_code = False
+            self._current_row["code"] = "".join(self._current_code)
+        elif tag == "td" and self._in_td:
+            self._in_td = False
+            self._current_row["cells"].append("".join(self._current_cell))
+        elif tag == "tr" and self._current_row is not None:
+            self.rows.append(self._current_row)
+            self._current_row = None
+
+    def handle_data(self, data):
+        if self._in_th:
+            self._current_th.append(data)
+        if self._in_td:
+            self._current_cell.append(data)
+        if self._in_code:
+            self._current_code.append(data)
+
+
+def _load_resume_projects():
+    resume = json.loads((SITE_DIR / "resume.json").read_text(encoding="utf-8"))
+    return resume["projects"]
+
+
+def _parse_evidence_table(table_html):
+    parser = _EvidenceTableParser()
+    parser.feed(table_html)
+    parser.close()
+    return parser
+
+
+def test_evidence_index_repositories_match_project_links():
+    projects = _load_resume_projects()
+    linked_projects = [p for p in projects if get_valid_url(p.get("link"))]
+    parsed = _parse_evidence_table(render_evidence_index(projects))
+
+    assert parsed.headers == ["Repository", "Ecosystem Role", "Tech Stack"]
+    assert len(parsed.rows) == len(linked_projects)
+
+    for row, proj in zip(parsed.rows, linked_projects):
+        expected_repo = proj["link"].rstrip("/").rsplit("/", 1)[-1]
+        expected_role = PROJECT_BADGES.get(proj["id"], (None, ""))[1]
+        assert len(row["cells"]) == 3
+        assert row["code"] == expected_repo
+        assert row["href"] == f"#{proj['id']}"
+        assert row["cells"][1] == expected_role
+
+
+def test_evidence_index_skips_projects_without_valid_link():
+    projects = [
+        {"id": "project-no-link", "tags": ["Python"]},
+        {"id": "project-bad-link", "link": "javascript:alert(1)", "tags": ["Go"]},
+        {
+            "id": "project-howlframe",
+            "link": "https://github.com/howlcipher/howlframe/",
+            "tags": ["Go", "Compilers"],
+        },
+    ]
+    parsed = _parse_evidence_table(render_evidence_index(projects))
+
+    assert len(parsed.rows) == 1
+    assert parsed.rows[0]["code"] == "howlframe"
+    assert parsed.rows[0]["href"] == "#project-howlframe"
+    assert parsed.rows[0]["cells"][1] == "Language & Runtime"
+    assert parsed.rows[0]["cells"][2] == "Go, Compilers"
+
+
+def test_evidence_index_stacks_match_project_tags():
+    projects = _load_resume_projects()
+    linked_projects = [p for p in projects if get_valid_url(p.get("link"))]
+    parsed = _parse_evidence_table(render_evidence_index(projects))
+
+    assert len(parsed.rows) == len(linked_projects)
+    for row, proj in zip(parsed.rows, linked_projects):
+        assert row["cells"][2] == ", ".join(proj.get("tags") or [])
+
+
+def test_evidence_index_has_no_double_escaping():
+    projects = _load_resume_projects()
+    rendered_table = render_evidence_index(projects)
+    rendered_supplement = render_projects_supplement(projects)
+    index_html = (SITE_DIR / "index.html").read_text(encoding="utf-8")
+
+    cells = re.findall(r"<td\b[^>]*>.*?</td>", rendered_table, re.DOTALL)
+    assert cells
+    for cell in cells:
+        assert "&amp;amp;" not in cell
+
+    assert "&amp;amp;" not in rendered_table
+    assert "Language &amp; Runtime" in rendered_table
+    assert "&amp;amp;" not in index_html
+
+    assert "<summary>Independent Project Repository Index</summary>" in rendered_supplement
+    assert "<summary>Independent Project Repository Index</summary>" in index_html
+    assert "Test &amp; Verification Evidence" not in index_html
+    assert "Test & Verification Evidence" not in index_html
+    assert "Test Suite Index" not in index_html
+
+
+def test_index_page_text_has_no_literal_amp_entity():
+    index_html = (SITE_DIR / "index.html").read_text(encoding="utf-8")
+
+    class _TextCollector(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.chunks = []
+
+        def handle_data(self, data):
+            self.chunks.append(data)
+
+    parser = _TextCollector()
+    parser.feed(index_html)
+    parser.close()
+
+    for chunk in parser.chunks:
+        assert "&amp;" not in chunk, f"Found literal '&amp;' in rendered page text: {chunk!r}"
